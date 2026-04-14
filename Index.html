@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no"/>
+  <meta name="theme-color" content="#1A3A5C"/>
+  <meta name="apple-mobile-web-app-capable" content="yes"/>
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+  <title>BS Móveis Estofados — Sistema de Vendas</title>
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/recharts@2.8.0/umd/Recharts.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <style>
+    *{box-sizing:border-box;margin:0;padding:0}
+    body{font-family:Arial,sans-serif;background:#F0F4FA;-webkit-tap-highlight-color:transparent}
+    select,input,textarea,button{font-family:Arial,sans-serif}
+    ::-webkit-scrollbar{width:4px;height:4px}
+    ::-webkit-scrollbar-track{background:#f1f1f1}
+    ::-webkit-scrollbar-thumb{background:#1A3A5C;border-radius:2px}
+    a{-webkit-tap-highlight-color:transparent}
+  </style>
+</head>
+<body>
+<div id="root"></div>
+
+<script>
+/* ── localStorage adapter para window.storage ── */
+window.storage = {
+  get: function(key, shared) {
+    return new Promise(function(resolve, reject) {
+      try {
+        var val = localStorage.getItem(key);
+        if (val === null) reject(new Error('Key not found: ' + key));
+        else resolve({ key: key, value: val, shared: !!shared });
+      } catch(e) { reject(e); }
+    });
+  },
+  set: function(key, value, shared) {
+    return new Promise(function(resolve) {
+      try {
+        localStorage.setItem(key, typeof value === 'string' ? value : JSON.stringify(value));
+        resolve({ key: key, value: value, shared: !!shared });
+      } catch(e) { resolve(null); }
+    });
+  },
+  delete: function(key, shared) {
+    return new Promise(function(resolve) {
+      try { localStorage.removeItem(key); } catch(e) {}
+      resolve({ key: key, deleted: true, shared: !!shared });
+    });
+  },
+  list: function(prefix, shared) {
+    return new Promise(function(resolve) {
+      var keys = [];
+      try {
+        for (var i = 0; i < localStorage.length; i++) {
+          var k = localStorage.key(i);
+          if (!prefix || k.startsWith(prefix)) keys.push(k);
+        }
+      } catch(e) {}
+      resolve({ keys: keys, prefix: prefix, shared: !!shared });
+    });
+  }
+};
+</script>
+
+<script type="text/babel">
+const { useState, useRef, useEffect } = React;
+const { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell } = Recharts;
+
+/* ════════════════════════════════════════════════
+   LOGO
+════════════════════════════════════════════════ */
+function LogoBS({size=44}) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+      <rect width="100" height="100" rx="14" fill="#EAF4FF"/>
+      <ellipse cx="50" cy="68" rx="40" ry="7" fill="none" stroke="#00BCD4" strokeWidth="3.5"/>
+      <path d="M 18 72 Q 52 60 82 72" fill="none" stroke="#C62828" strokeWidth="2.5" strokeLinecap="round"/>
+      <text x="5" y="70" fontFamily="Georgia,serif" fontSize="58" fontWeight="bold" fill="#1565C0">B</text>
+      <text x="50" y="70" fontFamily="Georgia,serif" fontSize="58" fontWeight="bold" fill="#7B1FA2">S</text>
+      <text x="50" y="15" fontFamily="Arial,sans-serif" fontSize="11" fontWeight="bold" fill="#37474F" textAnchor="middle" letterSpacing="2">GRUPO</text>
+    </svg>
+  );
+}
+
+/* ════════════════════════════════════════════════
+   CONSTANTES
+════════════════════════════════════════════════ */
+var SK = "bsmoveis-unified-v3";
+
+var ETAPAS = [
+  {id:"contato",   label:"📞 Contato",    cor:"#1565C0", bg:"#E3F2FD"},
+  {id:"simulacao", label:"📱 Simulação",  cor:"#6A1B9A", bg:"#F3E5F5"},
+  {id:"orcamento", label:"📋 Orçamento",  cor:"#E65100", bg:"#FFF3E0"},
+  {id:"negociacao",label:"🤝 Negociação", cor:"#F57F17", bg:"#FFFDE7"},
+  {id:"fechado",   label:"✅ Fechado",     cor:"#1B5E20", bg:"#E8F5E9"},
+  {id:"entregue",  label:"🚚 Entregue",   cor:"#004D40", bg:"#E0F2F1"},
+  {id:"posvenda",  label:"⭐ Pós-Venda",  cor:"#37474F", bg:"#ECEFF1"},
+  {id:"perdido",   label:"❌ Perdido",     cor:"#B71C1C", bg:"#FFEBEE"},
+];
+
+var SPRODS = [
+  {id:"aguardando", label:"⏳ Aguardando", cor:"#78909C", bg:"#ECEFF1"},
+  {id:"desmontado", label:"🔧 Desmontado", cor:"#E65100", bg:"#FFF3E0"},
+  {id:"em_tecido",  label:"🧵 Em Tecido",  cor:"#6A1B9A", bg:"#F3E5F5"},
+  {id:"acabamento", label:"✂️ Acabamento", cor:"#1565C0", bg:"#E3F2FD"},
+  {id:"pronto",     label:"✅ Pronto",      cor:"#1B5E20", bg:"#E8F5E9"},
+];
+
+var TECIDOS_NOMES = {
+  ess: "Suede · Suede Veludo · Suede Linho · Corano",
+  exe: "Veludo Inca · Pavia · Nobre · Curvin",
+  pre: "Linho Impermeável ✦ · AquaBlock ✦ · Couro Ecol. Kansas · Bouclê · Veludo Maia · Veludo Nobre",
+};
+
+var PRECOS_ORIG = {
+  "Sofá Simples":               {"2 lugares":{ess:"1.500",exe:"1.750",pre:"2.100",novo:"4.500"},"3 lugares":{ess:"1.900",exe:"2.200",pre:"2.600",novo:"5.500"},"4 lugares":{ess:"2.300",exe:"2.650",pre:"3.100",novo:"6.500"},"5 lugares ou +":{ess:"2.700",exe:"3.100",pre:"3.600",novo:"7.500"}},
+  "Sofá Retrátil":              {"2 lugares":{ess:"1.750",exe:"2.050",pre:"2.400",novo:"5.000"},"3 lugares":{ess:"2.300",exe:"2.650",pre:"3.100",novo:"6.500"},"4 lugares":{ess:"2.650",exe:"3.050",pre:"3.550",novo:"8.000"},"5 lugares ou +":{ess:"3.000",exe:"3.450",pre:"4.000",novo:"9.500"}},
+  "Sofá Reclinável":            {"2 lugares":{ess:"1.800",exe:"2.100",pre:"2.500",novo:"5.500"},"3 lugares":{ess:"2.150",exe:"2.500",pre:"2.950",novo:"6.500"},"4 lugares":{ess:"2.500",exe:"2.900",pre:"3.400",novo:"7.500"}},
+  "Sofá Retrátil + Reclinável": {"2 lugares":{ess:"2.100",exe:"2.450",pre:"2.850",novo:"6.000"},"3 lugares":{ess:"2.500",exe:"2.800",pre:"3.300",novo:"7.500"},"4 lugares":{ess:"2.850",exe:"3.250",pre:"3.800",novo:"9.000"},"5 lugares ou +":{ess:"3.200",exe:"3.650",pre:"4.250",novo:"10.500"}},
+  "Sofá de Canto / L":          {"Simples":{ess:"2.500",exe:"2.850",pre:"3.350",novo:"7.000"},"Retrátil":{ess:"2.900",exe:"3.300",pre:"3.850",novo:"8.500"},"Reclinável":{ess:"3.100",exe:"3.550",pre:"4.150",novo:"9.500"},"Modular":{ess:"3.300",exe:"3.800",pre:"4.450",novo:"9.500"}},
+  "Sofá Chaise":                {"2 lugares":{ess:"2.100",exe:"2.450",pre:"2.850",novo:"6.000"},"3 lugares":{ess:"2.500",exe:"2.900",pre:"3.400",novo:"7.000"}},
+  "Sofá Cama":                  {"2 lugares":{ess:"1.800",exe:"2.100",pre:"2.500",novo:"5.000"},"3 lugares":{ess:"2.100",exe:"2.450",pre:"2.850",novo:"6.000"},"Retrátil":{ess:"2.400",exe:"2.800",pre:"3.300",novo:"7.000"}},
+  "Loveseat / Namoradeira":     {"Padrão":{ess:"1.500",exe:"1.750",pre:"2.100",novo:"4.000"}},
+  "Sofá Capitonê":              {"2 lugares":{ess:"1.800",exe:"2.100",pre:"2.500",novo:"5.500"},"3 lugares":{ess:"2.200",exe:"2.550",pre:"3.000",novo:"6.500"},"4 lugares":{ess:"2.600",exe:"3.000",pre:"3.500",novo:"7.500"}},
+  "Sofá Chesterfield":          {"2 lugares":{ess:"2.000",exe:"2.350",pre:"2.750",novo:"6.000"},"3 lugares":{ess:"2.500",exe:"2.900",pre:"3.400",novo:"7.500"}},
+  "Sofá Modular":               {"3 módulos":{ess:"2.400",exe:"2.800",pre:"3.300",novo:"7.000"},"4 módulos":{ess:"3.000",exe:"3.450",pre:"4.000",novo:"9.000"},"5 módulos ou +":{ess:"3.600",exe:"4.100",pre:"4.800",novo:"11.000"}},
+  "Sofá Curvo / Redondo":       {"2-3 lugares":{ess:"2.200",exe:"2.550",pre:"3.000",novo:"6.500"},"4 lugares ou +":{ess:"2.800",exe:"3.200",pre:"3.750",novo:"8.000"}},
+  "Sofá Cama Baú":              {"Solteiro":{ess:"2.100",exe:"2.450",pre:"2.850",novo:"6.000"},"Casal":{ess:"2.400",exe:"2.800",pre:"3.300",novo:"7.000"}},
+  "Sofá Futon":                 {"Solteiro":{ess:"900",exe:"1.050",pre:"1.300",novo:"2.800"},"Casal":{ess:"1.100",exe:"1.300",pre:"1.600",novo:"3.500"}},
+  "Canto Alemão":               {"Pequeno até 2m":{ess:"1.800",exe:"2.100",pre:"2.500",novo:""},"Médio 2 a 3m":{ess:"2.400",exe:"2.800",pre:"3.300",novo:""},"Grande acima 3m":{ess:"3.000",exe:"3.500",pre:"4.100",novo:""}},
+  "Recamier / Chaise Longue":   {"Pequeno até 150cm":{ess:"1.200",exe:"1.400",pre:"1.700",novo:"3.500"},"Médio 151 a 180cm":{ess:"1.500",exe:"1.750",pre:"2.100",novo:"4.500"},"Grande acima 180cm":{ess:"1.800",exe:"2.100",pre:"2.500",novo:"5.500"}},
+  "Poltrona Simples":           {"Até 80cm":{ess:"750",exe:"900",pre:"1.100",novo:"2.500"},"81 a 100cm":{ess:"900",exe:"1.050",pre:"1.300",novo:"3.000"},"Acima 100cm":{ess:"1.050",exe:"1.200",pre:"1.500",novo:"3.500"}},
+  "Poltrona Reclinável":        {"Pequena":{ess:"950",exe:"1.100",pre:"1.350",novo:"3.000"},"Média":{ess:"1.100",exe:"1.300",pre:"1.600",novo:"3.500"},"Grande":{ess:"1.250",exe:"1.450",pre:"1.750",novo:"4.000"}},
+  "Poltrona Cadeirão":          {"Padrão":{ess:"1.050",exe:"1.200",pre:"1.500",novo:"3.500"}},
+  "Poltrona Amamentação":       {"Padrão":{ess:"800",exe:"950",pre:"1.200",novo:"2.500"}},
+  "Charles Eames":              {"Padrão":{ess:"900",exe:"1.050",pre:"1.300",novo:"3.000"}},
+  "Poltrona Decorativa":        {"Pequena":{ess:"700",exe:"850",pre:"1.050",novo:"2.200"},"Média":{ess:"900",exe:"1.050",pre:"1.300",novo:"3.000"},"Grande":{ess:"1.100",exe:"1.300",pre:"1.600",novo:"3.800"}},
+  "Poltrona Giratória":         {"Padrão":{ess:"800",exe:"950",pre:"1.200",novo:"2.800"}},
+  "Poltrona Capitonê":          {"Pequena":{ess:"950",exe:"1.100",pre:"1.350",novo:"3.000"},"Média":{ess:"1.150",exe:"1.350",pre:"1.650",novo:"3.800"},"Grande":{ess:"1.350",exe:"1.600",pre:"1.950",novo:"4.500"}},
+  "Poltrona Bergère":           {"Padrão":{ess:"1.000",exe:"1.200",pre:"1.450",novo:"3.200"}},
+  "Poltrona Lounge / Concha":   {"Padrão":{ess:"1.100",exe:"1.300",pre:"1.600",novo:"3.800"}},
+  "Poltrona Egg / Costela":     {"Padrão":{ess:"1.200",exe:"1.400",pre:"1.700",novo:"4.000"}},
+  "Cabeceira":                  {"Solteiro 88cm":{ess:"600",exe:"720",pre:"900",novo:""},"Casal 138cm":{ess:"680",exe:"820",pre:"1.000",novo:""},"Queen 158cm":{ess:"750",exe:"900",pre:"1.100",novo:""},"King 193cm":{ess:"850",exe:"1.000",pre:"1.250",novo:""},"Capitonê Solteiro":{ess:"750",exe:"900",pre:"1.100",novo:""},"Capitonê Casal":{ess:"850",exe:"1.000",pre:"1.250",novo:""},"Capitonê Queen":{ess:"950",exe:"1.100",pre:"1.350",novo:""},"Capitonê King":{ess:"1.050",exe:"1.250",pre:"1.550",novo:""}},
+  "Painel de Cama Completo":    {"Solteiro":{ess:"900",exe:"1.100",pre:"1.350",novo:""},"Casal":{ess:"1.050",exe:"1.250",pre:"1.550",novo:""},"Queen":{ess:"1.200",exe:"1.400",pre:"1.750",novo:""},"King":{ess:"1.350",exe:"1.600",pre:"2.000",novo:""}},
+  "Banco de Cama (Calçadeira)": {"Solteiro até 90cm":{ess:"550",exe:"680",pre:"850",novo:""},"Casal 140-160cm":{ess:"700",exe:"860",pre:"1.080",novo:""},"Queen / King":{ess:"850",exe:"1.050",pre:"1.300",novo:""}},
+  "Puff":                       {"Pequeno até 50x50":{ess:"320",exe:"400",pre:"520",novo:""},"Médio 51 a 80cm":{ess:"480",exe:"590",pre:"760",novo:""},"Grande 81 a 120cm":{ess:"640",exe:"780",pre:"1.000",novo:""},"Infantil":{ess:"280",exe:"350",pre:"460",novo:""}},
+  "Puff Baú":                   {"Padrão até 120x60":{ess:"850",exe:"1.050",pre:"1.300",novo:""},"Médio 121 a 150cm":{ess:"950",exe:"1.150",pre:"1.450",novo:""},"Grande acima 150cm":{ess:"1.150",exe:"1.400",pre:"1.750",novo:""}},
+  "Puff Capitonê":              {"Pequeno":{ess:"380",exe:"470",pre:"610",novo:""},"Médio":{ess:"520",exe:"640",pre:"830",novo:""},"Grande":{ess:"700",exe:"860",pre:"1.100",novo:""}},
+  "Puff Otomano":               {"Padrão até 100x70":{ess:"750",exe:"920",pre:"1.180",novo:""},"Grande acima 100x70":{ess:"950",exe:"1.150",pre:"1.480",novo:""}},
+  "Puff Gigante / Chão":        {"Padrão":{ess:"600",exe:"740",pre:"950",novo:""}},
+  "Conjunto de Cadeiras":       {"4 cad. (só assento)":{ess:"480",exe:"600",pre:"780",novo:""},"6 cad. (só assento)":{ess:"650",exe:"820",pre:"1.050",novo:""},"8 cad. (só assento)":{ess:"820",exe:"1.020",pre:"1.300",novo:""},"4 cad. (ass+encosto)":{ess:"680",exe:"840",pre:"1.080",novo:""},"6 cad. (ass+encosto)":{ess:"900",exe:"1.100",pre:"1.400",novo:""},"8 cad. (ass+encosto)":{ess:"1.100",exe:"1.350",pre:"1.700",novo:""}},
+  "Cadeira (unitária)":         {"Só assento até 45cm":{ess:"150",exe:"190",pre:"240",novo:""},"Assento+encosto":{ess:"200",exe:"250",pre:"320",novo:""},"Assento maior 46-60cm":{ess:"180",exe:"220",pre:"280",novo:""}},
+  "Cadeira Capitonê":           {"Unitária":{ess:"220",exe:"270",pre:"350",novo:""},"4 unidades":{ess:"780",exe:"960",pre:"1.240",novo:""},"6 unidades":{ess:"1.100",exe:"1.350",pre:"1.740",novo:""}},
+  "Cadeira Luís XV / XVI":      {"Unitária":{ess:"250",exe:"310",pre:"400",novo:""},"4 unidades":{ess:"880",exe:"1.100",pre:"1.420",novo:""},"6 unidades":{ess:"1.250",exe:"1.560",pre:"2.010",novo:""}},
+  "Cadeira Executiva":          {"Unitária":{ess:"280",exe:"350",pre:"450",novo:""},"4 unidades":{ess:"1.000",exe:"1.250",pre:"1.600",novo:""}},
+  "Cadeira Gamer / Escritório": {"Unitária":{ess:"350",exe:"430",pre:"550",novo:""}},
+  "Banco Estofado / Recepção":  {"Pequeno até 120cm":{ess:"650",exe:"800",pre:"1.000",novo:""},"Médio 121 a 180cm":{ess:"900",exe:"1.100",pre:"1.380",novo:""},"Grande acima 180cm":{ess:"1.150",exe:"1.400",pre:"1.750",novo:""}},
+  "Banco Baú / Capitonê":       {"Padrão até 120cm":{ess:"850",exe:"1.050",pre:"1.300",novo:""},"Médio 121 a 160cm":{ess:"1.050",exe:"1.280",pre:"1.600",novo:""}},
+  "Banco Igreja":               {"Por metro linear":{ess:"380",exe:"470",pre:"600",novo:""}},
+  "Banco Bar / Bistrô":         {"Unitário":{ess:"280",exe:"350",pre:"440",novo:""},"4 unidades":{ess:"1.000",exe:"1.240",pre:"1.560",novo:""}},
+  "Banco Automotivo":           {"Banco dianteiro":{ess:"450",exe:"550",pre:"700",novo:""},"Banco traseiro":{ess:"600",exe:"730",pre:"930",novo:""}},
+  "Banco Náutico / Barco":      {"Banco unitário":{ess:"700",exe:"860",pre:"1.100",novo:""},"Por m²":{ess:"550",exe:"680",pre:"870",novo:""}},
+  "Troca de Espuma":            {"Sofá 2 lugares":{ess:"580",exe:"700",pre:"850",novo:""},"Sofá 3 lugares":{ess:"720",exe:"870",pre:"1.050",novo:""},"Sofá retrátil 3L":{ess:"850",exe:"1.020",pre:"1.250",novo:""},"Poltrona":{ess:"380",exe:"460",pre:"560",novo:""},"Cabeceira":{ess:"320",exe:"390",pre:"480",novo:""}},
+  "Capa Sob Medida":            {"Sofá 2 lugares":{ess:"680",exe:"820",pre:"1.000",novo:""},"Sofá 3 lugares":{ess:"820",exe:"990",pre:"1.200",novo:""},"Sofá retrátil 3L":{ess:"980",exe:"1.180",pre:"1.450",novo:""},"Poltrona":{ess:"420",exe:"510",pre:"630",novo:""},"Cabeceira":{ess:"380",exe:"460",pre:"570",novo:""},"Almofada (unit.)":{ess:"95",exe:"120",pre:"150",novo:""}},
+  "Painel / Parede Estofada":   {"Por m² até 3m²":{ess:"380",exe:"470",pre:"600",novo:""},"Por m² acima 3m²":{ess:"320",exe:"400",pre:"510",novo:""}},
+  "Painel Acústico Estofado":   {"Por m² até 3m²":{ess:"420",exe:"520",pre:"660",novo:""},"Por m² acima 3m²":{ess:"360",exe:"450",pre:"570",novo:""}},
+  "B2B — Banco Restaurante":    {"Padrão":{ess:"750",exe:"900",pre:"1.100",novo:""}},
+  "B2B — Booth Restaurante":    {"Por metro linear":{ess:"950",exe:"1.150",pre:"1.450",novo:""}},
+  "B2B — Maca Clínica / SPA":   {"Padrão":{ess:"700",exe:"850",pre:"1.050",novo:""}},
+  "B2B — Divã de Consultório":  {"Padrão":{ess:"1.050",exe:"1.250",pre:"1.550",novo:""}},
+  "B2B — Recepção Corporativa": {"Sofá 2 lugares":{ess:"1.500",exe:"1.750",pre:"2.100",novo:""},"Sofá 3 lugares":{ess:"1.900",exe:"2.200",pre:"2.650",novo:""}},
+  "B2B — Banco Hotel / Pousada":{"Padrão":{ess:"750",exe:"900",pre:"1.100",novo:""}},
+  "B2B — Banco de Academia":    {"Padrão":{ess:"480",exe:"580",pre:"720",novo:""}},
+  "Sofá Garden / Externo":      {"2 lugares":{ess:"1.800",exe:"2.100",pre:"2.500",novo:""},"3 lugares":{ess:"2.200",exe:"2.600",pre:"3.100",novo:""},"Modular 4+":{ess:"2.800",exe:"3.300",pre:"3.900",novo:""}},
+  "Espreguiçadeira":            {"Simples":{ess:"550",exe:"680",pre:"850",novo:""},"Com encosto ajustável":{ess:"700",exe:"860",pre:"1.080",novo:""}},
+  "Cadeira de Balanço":         {"Simples":{ess:"500",exe:"620",pre:"790",novo:""},"Capitonê":{ess:"680",exe:"840",pre:"1.060",novo:""}},
+  "Rede / Balanço Jardim":      {"Unitário":{ess:"350",exe:"440",pre:"560",novo:""}},
+  "Caminha Pet":                {"Pequena até 60cm":{ess:"280",exe:"350",pre:"450",novo:""},"Média 61 a 90cm":{ess:"380",exe:"470",pre:"600",novo:""},"Grande acima 90cm":{ess:"500",exe:"620",pre:"790",novo:""}},
+  "Sofá Pet":                   {"Pequeno":{ess:"350",exe:"430",pre:"550",novo:""},"Médio":{ess:"480",exe:"590",pre:"750",novo:""},"Grande":{ess:"650",exe:"800",pre:"1.000",novo:""}},
+  "Poltrona Salão/Barbearia":   {"Simples":{ess:"700",exe:"850",pre:"1.050",novo:""},"Hidráulica":{ess:"950",exe:"1.150",pre:"1.450",novo:""},"Cadeira Lavatório":{ess:"800",exe:"980",pre:"1.230",novo:""}},
+  "Poltrona Tatoo/Piercing":    {"Padrão":{ess:"850",exe:"1.050",pre:"1.300",novo:""}},
+  "Cadeira Odontológica":       {"Padrão":{ess:"700",exe:"860",pre:"1.080",novo:""}},
+  "Banco de Moto":              {"Simples":{ess:"150",exe:"200",pre:"260",novo:""},"Personalizado":{ess:"280",exe:"350",pre:"450",novo:""},"Com gel/ortopédico":{ess:"380",exe:"470",pre:"600",novo:""}},
+  "Teto Automotivo":            {"Hatch / Sedan":{ess:"450",exe:"560",pre:"720",novo:""},"SUV / Caminhonete":{ess:"650",exe:"800",pre:"1.020",novo:""},"Van / Micro-ônibus":{ess:"950",exe:"1.150",pre:"1.450",novo:""}},
+  "Forro de Porta Automotivo":  {"Por porta":{ess:"180",exe:"230",pre:"300",novo:""},"4 portas":{ess:"650",exe:"800",pre:"1.050",novo:""}},
+  "Capota Marítima / Barco":    {"Pequena até 15 pés":{ess:"850",exe:"1.050",pre:"1.300",novo:""},"Média 16 a 22 pés":{ess:"1.300",exe:"1.600",pre:"2.000",novo:""},"Grande acima 22 pés":{ess:"1.900",exe:"2.350",pre:"2.900",novo:""}},
+  "Limpeza e Higienização":     {"Sofá 2 lugares":{ess:"150",exe:"200",pre:"250",novo:""},"Sofá 3 lugares":{ess:"200",exe:"250",pre:"320",novo:""},"Sofá retrátil 3L":{ess:"250",exe:"320",pre:"400",novo:""},"Poltrona":{ess:"80",exe:"110",pre:"150",novo:""},"Cadeiras (4 un.)":{ess:"120",exe:"160",pre:"200",novo:""},"Colchão":{ess:"150",exe:"200",pre:"260",novo:""}},
+  "Impermeabilização Avulsa":   {"Sofá 2 lugares":{ess:"180",exe:"230",pre:"280",novo:""},"Sofá 3 lugares":{ess:"230",exe:"290",pre:"360",novo:""},"Poltrona":{ess:"100",exe:"130",pre:"170",novo:""},"Conjunto 4 cad.":{ess:"150",exe:"190",pre:"240",novo:""}},
+  "Restauração de Couro":       {"Pequena até 0,5m²":{ess:"280",exe:"350",pre:"450",novo:""},"Média 0,5 a 1m²":{ess:"420",exe:"520",pre:"650",novo:""},"Grande acima 1m²":{ess:"580",exe:"720",pre:"900",novo:""}},
+  "Reparo Pontual / Costura":   {"Pequeno":{ess:"80",exe:"110",pre:"150",novo:""},"Médio":{ess:"150",exe:"200",pre:"260",novo:""},"Grande":{ess:"250",exe:"320",pre:"420",novo:""}},
+  "Reforço de Molas":           {"Sofá 2 lugares":{ess:"350",exe:"440",pre:"560",novo:""},"Sofá 3 lugares":{ess:"480",exe:"600",pre:"760",novo:""},"Poltrona":{ess:"220",exe:"280",pre:"360",novo:""}},
+};
+
+var PRAZOS = {
+  "Sofá Simples":15,"Sofá Retrátil":18,"Sofá Reclinável":18,"Sofá Retrátil + Reclinável":18,
+  "Sofá de Canto / L":20,"Sofá Chaise":18,"Sofá Cama":18,"Loveseat / Namoradeira":15,
+  "Sofá Capitonê":18,"Sofá Chesterfield":18,"Sofá Modular":20,"Sofá Curvo / Redondo":18,
+  "Sofá Cama Baú":18,"Sofá Futon":10,"Canto Alemão":15,"Recamier / Chaise Longue":15,
+  "Poltrona Simples":10,"Poltrona Reclinável":15,"Poltrona Cadeirão":10,"Poltrona Amamentação":10,
+  "Charles Eames":10,"Poltrona Decorativa":10,"Poltrona Giratória":10,"Poltrona Capitonê":15,
+  "Poltrona Bergère":15,"Poltrona Lounge / Concha":15,"Poltrona Egg / Costela":15,
+  "Cabeceira":10,"Painel de Cama Completo":15,"Banco de Cama (Calçadeira)":10,
+  "Puff":8,"Puff Baú":10,"Puff Capitonê":8,"Puff Otomano":10,"Puff Gigante / Chão":8,
+  "Conjunto de Cadeiras":8,"Cadeira (unitária)":5,"Cadeira Capitonê":8,"Cadeira Luís XV / XVI":8,
+  "Cadeira Execu
